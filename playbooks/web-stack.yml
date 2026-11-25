@@ -1,0 +1,198 @@
+---
+# LEMP stack: nginx + PHP-FPM (+ MariaDB, certbot) — universal, no pinned versions.
+# Debian/Ubuntu and RHEL/CentOS/Rocky/Alma (EPEL when needed).
+# Run: ansible-playbook -i inventory web-stack.yml [--tags nginx,php]
+#
+# Full stack:    ansible-playbook -i inventory web-stack.yml
+# Web only:      ansible-playbook -i inventory web-stack.yml --skip-tags db
+# PHP upgrades:  ansible-playbook -i inventory web-stack.yml --tags php
+# Dry check:     ansible-playbook -i inventory web-stack.yml --tags verify --check
+#
+# Tags: nginx | php | db | extras | verify
+
+- name: Provision LEMP web stack
+  hosts: all
+  become: true
+  gather_facts: true
+
+  vars:
+    pkg:
+      Debian:
+        nginx:
+          - nginx
+        php:
+          - php-fpm
+          - php-cli
+          - php-common
+          - php-mysql
+          - php-curl
+          - php-gd
+          - php-mbstring
+          - php-xml
+          - php-zip
+          - php-opcache
+          - php-intl
+        db:
+          - mariadb-server
+          - python3-pymysql        # required by mysql_db / mysql_user modules
+        extras:
+          - certbot
+          - python3-certbot-nginx
+      RedHat:
+        nginx:
+          - nginx
+        php:
+          - php-fpm
+          - php-cli
+          - php-common
+          - php-mysqlnd
+          - php-gd
+          - php-mbstring
+          - php-xml
+          - php-opcache
+          # php-zip and php-curl ship inside php-common on RHEL — no separate packages
+        db:
+          - mariadb-server
+          - python3-PyMySQL
+        extras:
+          - certbot
+          - python3-certbot-nginx
+
+  handlers:
+    - name: restart nginx
+      ansible.builtin.service:
+        name: nginx
+        state: restarted
+      listen: restart nginx
+
+    - name: restart php-fpm
+      ansible.builtin.service:
+        name: "{{ php_fpm_service }}"
+        state: restarted
+      listen: restart php-fpm
+
+  tasks:
+    - name: Check supported distro family
+      ansible.builtin.assert:
+        that: ansible_facts['os_family'] in ['Debian', 'RedHat']
+        fail_msg: "Unsupported OS family: {{ ansible_facts['os_family'] }}"
+      tags: [always]
+
+    - name: Enable EPEL repository (RedHat family, except Fedora)
+      ansible.builtin.package:
+        name: epel-release
+        state: present
+      when:
+        - ansible_facts['os_family'] == 'RedHat'
+        - ansible_facts['distribution'] != 'Fedora'
+      tags: [always]
+
+    - name: Refresh apt cache (Debian family)
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+      when: ansible_facts['os_family'] == 'Debian'
+      tags: [always]
+
+    - name: Install nginx
+      ansible.builtin.package:
+        name: "{{ pkg[ansible_facts['os_family']]['nginx'] }}"
+        state: present
+      tags: [nginx]
+
+    - name: Install PHP-FPM and common extensions
+      ansible.builtin.package:
+        name: "{{ pkg[ansible_facts['os_family']]['php'] }}"
+        state: present
+      register: php_install
+      tags: [php]
+
+    - name: Install MariaDB (optional, skip via --skip-tags db)
+      ansible.builtin.package:
+        name: "{{ pkg[ansible_facts['os_family']]['db'] }}"
+        state: present
+      tags: [db]
+
+    - name: Install certbot with nginx plugin
+      ansible.builtin.package:
+        name: "{{ pkg[ansible_facts['os_family']]['extras'] }}"
+        state: present
+      tags: [extras]
+
+    # The php-fpm service name differs: Debian -> php8.2-fpm, RHEL -> php-fpm.
+    # Detected via service facts so no distro release branching is needed;
+    # works unchanged when Debian ships PHP 8.4.
+    - name: Collect service facts
+      ansible.builtin.service_facts:
+      tags: [php, always]
+
+    - name: Detect php-fpm service name
+      ansible.builtin.set_fact:
+        php_fpm_service: >-
+          {{ ansible_facts.services.keys()
+             | select('search', '^php.*fpm')
+             | first }}
+      tags: [php, always]
+
+    - name: Restart php-fpm after install/upgrade
+      ansible.builtin.service:
+        name: "{{ php_fpm_service }}"
+        state: restarted
+      when: php_install is changed
+      tags: [php]
+
+    - name: Ensure nginx is enabled and started
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+      tags: [nginx, always]
+
+    - name: Ensure php-fpm is enabled and started
+      ansible.builtin.service:
+        name: "{{ php_fpm_service }}"
+        state: started
+        enabled: true
+      tags: [php, always]
+
+    - name: Ensure MariaDB is enabled and started
+      ansible.builtin.service:
+        name: mariadb
+        state: started
+        enabled: true
+      tags: [db]
+
+    - name: Validate nginx config
+      ansible.builtin.command: nginx -t
+      register: nginx_test
+      changed_when: false
+      tags: [verify]
+
+    - name: Check php version
+      ansible.builtin.command: php -v
+      register: php_ver
+      changed_when: false
+      tags: [verify]
+
+    - name: Find php-fpm socket
+      ansible.builtin.find:
+        paths:
+          - /run/php
+          - /run/php-fpm
+        patterns: '*.sock'
+      register: php_sock
+      changed_when: false
+      tags: [verify]
+
+    - name: Fail if php-fpm socket is missing
+      ansible.builtin.assert:
+        that: php_sock.files | length > 0
+        success_msg: "php-fpm socket found: {{ php_sock.files | map(attribute='path') | list }}"
+      tags: [verify]
+
+    - name: Show versions
+      ansible.builtin.debug:
+        msg:
+          php: "{{ php_ver.stdout_lines[0] | default('n/a') }}"
+          nginx_config: "{{ nginx_test.stderr_lines | default([]) }}"
+      tags: [verify]

@@ -25,6 +25,8 @@ inventory.ini               тестовый инвентарь (webservers, mik
 playbooks/
   setup_nginx.yml           установка Nginx + handler + smoke-test
   configure_mikrotik.yml    базовые настройки MikroTik через RouterOS API
+  linux-ops-toolkit.yml     полный ops/network инструментарий (~70 пакетов, теги по категориям)
+  web-stack.yml             LEMP: nginx + PHP-FPM (+ MariaDB, certbot), кросс-дистро без пиннинга версий
 templates/index.html.j2     шаблон, отдаваемый на сервер
 Makefile                    syntax / lint / check / test / clean
 .github/workflows/ci.yml    yamllint + syntax-check при каждом push
@@ -52,6 +54,40 @@ ansible-playbook playbooks/setup_nginx.yml -i inventory.ini
 
 ```bash
 ansible-galaxy collection install community.routeros
+```
+
+## Крупные плейбуки
+
+### linux-ops-toolkit.yml
+Инструментарий сетевого/системного инженера: tcpdump, tshark, nmap, mtr,
+iperf3, sysstat, atop, jq, strace и ещё ~70 пакетов. Теги по категориям:
+`network | monitoring | files | dev | verify`.
+
+- `dstat` намеренно отсутствует: удалён из Debian 12+ и не входит в RHEL9
+  (мёртвый upstream, замена pcp).
+- sysstat-сбор включается на Debian (там он по умолчанию выключен).
+- Финальный verify проверяет ключевые бинарники через `command -v` и assert.
+
+### web-stack.yml
+LEMP: nginx + PHP-FPM (+ опционально MariaDB и certbot). Только дефолтные
+версии дистрибутива, ничего не запинено.
+
+- Имя php-fpm сервиса различается (`php8.2-fpm` в Debian vs `php-fpm` в RHEL),
+  поэтому детектится в рантайме через `service_facts` селектором `^php.*fpm` —
+  никаких ветвлений по релизам.
+- В RHEL `php-zip`/`php-curl` входят в `php-common`, а `php-mysql` зовётся
+  `php-mysqlnd`.
+- verify валидирует `nginx -t`, показывает `php -v` и находит fpm-сокет.
+- Осознанно не трогает vhost-конфиги и фаервол: провижининг отделён от
+  конфигурации.
+
+Оба плейбука начинаются с assert на `os_family`, чтобы неподдерживаемый
+дистрибутив падал быстро и с понятным сообщением.
+
+```bash
+# по тегам
+ansible-playbook -i inventory.ini playbooks/linux-ops-toolkit.yml --tags network
+ansible-playbook -i inventory.ini playbooks/web-stack.yml --skip-tags db
 ```
 
 ## Локальный стенд без серверов

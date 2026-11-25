@@ -1,0 +1,254 @@
+---
+# Linux Ops & Network Toolkit
+# Idempotent playbook: full sysadmin/network toolset.
+# Debian/Ubuntu and RHEL/CentOS/Rocky/Alma (EPEL auto-enabled).
+# Run: ansible-playbook -i inventory linux-ops-toolkit.yml [--tags network]
+#
+# Tags: network | monitoring | files | dev | verify
+
+- name: Provision Linux ops & network toolkit
+  hosts: all
+  become: true
+  gather_facts: true
+
+  vars:
+    pkg:
+      Debian:
+        network:
+          - iproute2
+          - net-tools
+          - tcpdump
+          - wireshark-cli        # tshark, capinfos, editcap
+          - nmap
+          - mtr
+          - traceroute
+          - ethtool
+          - iputils-ping
+          - arp-scan
+          - iftop
+          - nethogs
+          - vnstat
+          - bmon
+          - iperf3
+          - socat
+          - netcat-openbsd
+          - ngrep
+          - hping3
+          - fping
+          - dnsutils             # dig, nslookup
+          - whois
+          - bridge-utils
+          - vlan
+          - iptables
+          - nftables
+          - conntrack
+          - lsof
+        monitoring:
+          # dstat was removed from Debian 12+ (dead upstream, replaced by pcp)
+          - sysstat
+          - atop
+          - iotop
+          - htop
+          - multitail
+          - lnav
+          - smartmontools
+          - nvme-cli
+          - lm-sensors
+          - pciutils
+          - usbutils
+          - dmidecode
+        files:
+          - tree
+          - ncdu
+          - ripgrep
+          - fd-find
+          - fzf
+          - unzip
+          - zip
+          - p7zip-full
+          - tar
+          - rsync
+          - tmux
+          - screen
+          - vim
+          - nano
+          - bash-completion
+          - less
+          - file
+        dev:
+          - git
+          - curl
+          - wget
+          - python3
+          - python3-pip
+          - python3-venv
+          - python3-dev
+          - build-essential
+          - shellcheck
+          - jq
+          - httpie
+          - strace
+          - ltrace
+          - sshpass
+      RedHat:
+        network:
+          - iproute
+          - net-tools
+          - tcpdump
+          - wireshark-cli
+          - nmap
+          - nmap-ncat
+          - mtr
+          - traceroute
+          - ethtool
+          - iputils
+          - arp-scan
+          - iftop
+          - nethogs
+          - vnstat
+          - bmon
+          - iperf3
+          - socat
+          - ngrep
+          - hping3
+          - fping
+          - bind-utils           # dig, nslookup
+          - whois
+          - bridge-utils
+          - iptables
+          - nftables
+          - conntrack-tools
+          - lsof
+        monitoring:
+          # dstat is not shipped in RHEL9 either (see Debian note above)
+          - sysstat
+          - atop
+          - iotop
+          - htop
+          - multitail
+          - smartmontools
+          - nvme-cli
+          - lm_sensors
+          - pciutils
+          - usbutils
+          - dmidecode
+        files:
+          - tree
+          - ncdu
+          - ripgrep
+          - fd-find
+          - fzf
+          - unzip
+          - zip
+          - p7zip
+          - p7zip-plugins
+          - tar
+          - rsync
+          - tmux
+          - screen
+          - vim-enhanced
+          - nano
+          - bash-completion
+          - less
+          - file
+        dev:
+          - git
+          - curl
+          - wget
+          - python3
+          - python3-pip
+          - python3-devel
+          - gcc
+          - gcc-c++
+          - make
+          - shellcheck
+          - jq
+          - httpie
+          - strace
+          - ltrace
+          - sshpass
+
+  tasks:
+    - name: Check supported distro family
+      ansible.builtin.assert:
+        that: ansible_facts['os_family'] in ['Debian', 'RedHat']
+        fail_msg: "Unsupported OS family: {{ ansible_facts['os_family'] }}"
+      tags: [always]
+
+    - name: Enable EPEL repository (RedHat family, except Fedora)
+      ansible.builtin.package:
+        name: epel-release
+        state: present
+      when:
+        - ansible_facts['os_family'] == 'RedHat'
+        - ansible_facts['distribution'] != 'Fedora'
+      tags: [always]
+
+    - name: Refresh apt cache (Debian family)
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+      when: ansible_facts['os_family'] == 'Debian'
+      tags: [always]
+
+    - name: Install network diagnostics & traffic analysis tools
+      ansible.builtin.package:
+        name: "{{ pkg[ansible_facts['os_family']]['network'] }}"
+        state: present
+      tags: [network]
+
+    - name: Install monitoring & hardware diagnostics tools
+      ansible.builtin.package:
+        name: "{{ pkg[ansible_facts['os_family']]['monitoring'] }}"
+        state: present
+      tags: [monitoring]
+
+    - name: Install file, archive & terminal tools
+      ansible.builtin.package:
+        name: "{{ pkg[ansible_facts['os_family']]['files'] }}"
+        state: present
+      tags: [files]
+
+    - name: Install dev, debugging & automation tools
+      ansible.builtin.package:
+        name: "{{ pkg[ansible_facts['os_family']]['dev'] }}"
+        state: present
+      tags: [dev]
+
+    - name: Enable sysstat data collection (Debian default is disabled)
+      ansible.builtin.lineinfile:
+        path: /etc/default/sysstat
+        regexp: '^ENABLED='
+        line: 'ENABLED="true"'
+      when: ansible_facts['os_family'] == 'Debian'
+      tags: [monitoring]
+
+    - name: Ensure sysstat is enabled
+      ansible.builtin.service:
+        name: sysstat
+        enabled: true
+      tags: [monitoring]
+
+    - name: Verify key tools are available
+      ansible.builtin.shell: "command -v {{ item }} >/dev/null && echo OK || echo MISSING"
+      loop:
+        - tcpdump
+        - tshark
+        - nmap
+        - mtr
+        - iperf3
+        - jq
+      register: verify
+      changed_when: false
+      tags: [verify]
+
+    - name: Fail if any tool is missing
+      ansible.builtin.assert:
+        that: "'MISSING' not in verify.results | map(attribute='stdout') | list"
+        success_msg: "All key tools verified"
+      tags: [verify]
+
+    - name: Show verified tool paths
+      ansible.builtin.debug:
+        msg: "{{ verify.results | map(attribute='item') | zip(verify.results | map(attribute='stdout')) | list }}"
+      tags: [verify]
