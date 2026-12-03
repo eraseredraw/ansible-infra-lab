@@ -9,17 +9,19 @@
       community.routeros.api:
         hostname: "{{ ansible_host }}"
         username: "{{ ansible_user }}"
-        password: "{{ ansible_password | default('admin') }}"
+        password: "{{ ansible_password }}"
         path: system identity
         attributes:
           name: "{{ inventory_hostname }}-gw"
+      no_log: true
 
     - name: Enable SSH service
       community.routeros.api:
         hostname: "{{ ansible_host }}"
         username: "{{ ansible_user }}"
-        password: "{{ ansible_password | default('admin') }}"
+        password: "{{ ansible_password }}"
         path: ip service
         attributes:
           name: ssh
           disabled: false
+      no_log: true
