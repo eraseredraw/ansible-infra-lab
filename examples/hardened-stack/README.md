@@ -49,6 +49,20 @@ docker compose config     # confirm secrets come from .env, not from tracked fil
 The repository CI runs the same `docker compose config -q` check plus
 `shellcheck` on the scripts.
 
+## Day-to-day commands
+
+```sh
+make check                              # validate config, no services needed
+make deploy SERVICE=app                 # recreate one service, wait for healthy
+make backup                             # dump before a migration
+make restore FILE=backups/db-20261219.sql.gz
+make status
+make logs SERVICE=database
+```
+
+`restore.sh` asks for an explicit `YES` before replacing the database: a backup
+that has never been restored is only a hypothesis.
+
 ## See also
 
 - [ansible-infra-lab](https://github.com/eraseredraw/ansible-infra-lab) — host
