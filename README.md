@@ -27,6 +27,7 @@ playbooks/
   configure_mikrotik.yml    базовые настройки MikroTik через RouterOS API
   linux-ops-toolkit.yml     полный ops/network инструментарий (~70 пакетов, теги по категориям)
   web-stack.yml             LEMP: nginx + PHP-FPM (+ MariaDB, certbot), кросс-дистро без пиннинга версий
+  deploy_stack.yml          Ansible → Docker Compose: установка, .env из vault, deploy, healthcheck, rollback
 templates/index.html.j2     шаблон, отдаваемый на сервер
 examples/hardened-stack/    reference-стек: Compose + GitLab CI + backup/healthcheck
 Makefile                    syntax / lint / check / test / clean
@@ -56,6 +57,25 @@ ansible-playbook playbooks/setup_nginx.yml -i inventory.ini
 ```bash
 ansible-galaxy collection install community.routeros
 ```
+
+## Ansible → Compose: единый сценарий
+
+`playbooks/deploy_stack.yml` связывает плейбуки, reference-стек и CI в одном
+прогоне: ставит Docker + Compose plugin, пишет `.env` из vault-переменной
+(`no_log`, режим 0600), копирует стек, проверяет `docker compose config -q`
+и `scripts/verify.sh`, пересоздаёт только `app`, ждёт `/healthz` через `uri`
+и при падении откатывается на предыдущий тег.
+
+```bash
+# секреты передаются в рантайме, в репозитории их нет
+ansible-playbook -i inventory.ini playbooks/deploy_stack.yml \
+  -e @/secure/stack_secrets.yml -e stack_app_tag=<commit-sha>
+
+ansible-playbook -i inventory.ini playbooks/deploy_stack.yml --tags verify
+```
+
+Теги: `install | configure | deploy | verify | rollback`. CI уже проверяет
+синтаксис всех `playbooks/*.yml`, поэтому новый плейбук попадает под ту же проверку.
 
 ## Крупные плейбуки
 
