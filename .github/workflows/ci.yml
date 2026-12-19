@@ -24,6 +24,18 @@ jobs:
         working-directory: examples/hardened-stack
         run: docker compose config -q
 
+      - name: Policy check — good config must pass
+        working-directory: examples/hardened-stack
+        run: ./scripts/verify.sh docker-compose.yml
+
+      - name: Policy check — unsafe fixture must be rejected
+        working-directory: examples/hardened-stack
+        run: |
+          if ./scripts/verify.sh tests/fixtures/unsafe-compose.yml; then
+            echo "verifier accepted an unsafe config" >&2
+            exit 1
+          fi
+
       - name: Shellcheck deploy scripts
         run: |
           sudo apt-get update -qq

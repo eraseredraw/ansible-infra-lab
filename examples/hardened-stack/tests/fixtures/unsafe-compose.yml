@@ -1,0 +1,18 @@
+# Deliberately unsafe fixture. The policy check must reject this file.
+# It is not used to run anything - it only proves the verifier catches regressions.
+name: unsafe-fixture
+
+services:
+  app:
+    image: registry.example.com/team/app:latest
+    ports: ["80:8080"]
+
+  database:
+    image: mariadb:latest
+    ports: ["3306:3306"]
+    environment:
+      MARIADB_ROOT_PASSWORD: example-only-placeholder
+
+  cache:
+    image: redis:latest
+    ports: ["6379:6379"]
