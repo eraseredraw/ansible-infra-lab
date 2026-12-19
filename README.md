@@ -28,6 +28,7 @@ playbooks/
   linux-ops-toolkit.yml     полный ops/network инструментарий (~70 пакетов, теги по категориям)
   web-stack.yml             LEMP: nginx + PHP-FPM (+ MariaDB, certbot), кросс-дистро без пиннинга версий
 templates/index.html.j2     шаблон, отдаваемый на сервер
+examples/hardened-stack/    reference-стек: Compose + GitLab CI + backup/healthcheck
 Makefile                    syntax / lint / check / test / clean
 .github/workflows/ci.yml    yamllint + syntax-check при каждом push
 ```
@@ -99,6 +100,29 @@ docker run -d --name nginx-test -p 8080:80  nginx:latest
 # затем в inventory.ini: 127.0.0.1 ansible_port=2222 ...
 # либо через ssh-сервер в контейнере, либо ansible -c local
 ```
+
+## Hardened container stack
+
+`examples/hardened-stack/` — небольшой повторно используемый пример трёхсервисного
+стека (app + database + cache): Compose с healthcheck'ами и именованными volume,
+GitLab CI с ручным прод-деплоем и откатом, скрипты бэкапа и ожидания готовности.
+Это не подключение к этому репозиторию, а отдельный самодостаточный пример —
+почему именно так, разжевано в его README.
+
+Проверить без серверов:
+
+```bash
+cd examples/hardened-stack
+cp .env.example .env
+docker compose config -q
+```
+
+CI репозитория прогоняет тот же `config -q` и `shellcheck` для скриптов.
+
+## Связанные лаборатории
+
+- [terraform-lab](https://github.com/eraseredraw/terraform-lab) — VPC + EKS, OpenTofu validate/tflint.
+- [k8s-lab](https://github.com/eraseredraw/k8s-lab) — probes, PDB, HPA, network policies, runbook.
 
 ## Что осознанно не сделано
 

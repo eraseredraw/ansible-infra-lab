@@ -5,12 +5,31 @@ on:
     paths:
       - 'playbooks/**'
       - 'templates/**'
+      - 'examples/**'
       - 'ansible.cfg'
       - '.github/workflows/ci.yml'
   pull_request:
   workflow_dispatch:
 
 jobs:
+  container-stack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Provide non-secret env for compose validation
+        run: cp examples/hardened-stack/.env.example examples/hardened-stack/.env
+
+      - name: Docker Compose config check
+        working-directory: examples/hardened-stack
+        run: docker compose config -q
+
+      - name: Shellcheck deploy scripts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          shellcheck examples/hardened-stack/scripts/*.sh
+
   validate:
     runs-on: ubuntu-latest
     steps:

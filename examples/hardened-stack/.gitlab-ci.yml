@@ -1,0 +1,49 @@
+stages: [validate, deploy]
+
+variables:
+  APP_TAG: $CI_COMMIT_SHORT_SHA
+
+stack:validate:
+  stage: validate
+  image: docker:27-cli
+  services:
+    - docker:27-dind
+  script:
+    - cp .env.example .env
+    - docker compose config -q
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+deploy:production:
+  stage: deploy
+  tags: [prod-shell]
+  when: manual # production is never automatic
+  environment:
+    name: production
+  script:
+    # --password-stdin: the registry password never appears in ps or CI logs.
+    - echo "$REGISTRY_PASSWORD" | docker login --username deploy --password-stdin "$CI_REGISTRY"
+    - export APP_TAG="$CI_COMMIT_SHORT_SHA"
+    - ./scripts/backup.sh
+    # No `down`: recreate only the app, keep database and cache running.
+    - docker compose pull app
+    - docker compose up -d --no-deps --pull always app
+    - ./scripts/wait-healthy.sh app
+    - docker compose exec -T app php artisan migrate --force
+    - ./scripts/wait-healthy.sh app
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+rollback:production:
+  stage: deploy
+  tags: [prod-shell]
+  when: manual
+  variables:
+    ROLLBACK_TAG: "" # set explicitly in the GitLab UI
+  script:
+    - test -n "$ROLLBACK_TAG" || { echo "ROLLBACK_TAG is empty" >&2; exit 1; }
+    - export APP_TAG="$ROLLBACK_TAG"
+    - docker compose up -d --no-deps app
+    - ./scripts/wait-healthy.sh app
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'

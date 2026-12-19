@@ -1,0 +1,62 @@
+name: stack
+
+# Pinned images: `latest` can silently change the database major version on the
+# next pull and makes rollback impossible.
+services:
+  app:
+    image: registry.example.com/team/app:${APP_TAG:?set APP_TAG to a commit SHA}
+    restart: unless-stopped
+    ports:
+      - "80:8080" # terminate TLS on a reverse proxy in front of this
+    env_file: .env
+    depends_on:
+      database:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    networks: [edge, data]
+
+  database:
+    image: mariadb:10.11.13
+    restart: unless-stopped
+    env_file: .env
+    # Named volume: data survives container recreation. Without it, the first
+    # `docker compose down` destroys the database.
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mariadb-admin ping -h 127.0.0.1 -u $$MARIADB_USER -p$$MARIADB_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    networks: [data]
+
+  cache:
+    image: redis:7.4.1-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    volumes:
+      - cache_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [data]
+
+volumes:
+  db_data:
+  cache_data:
+
+networks:
+  edge:
+  # Database and cache have no published port and no route out.
+  data:
+    internal: true
