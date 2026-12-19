@@ -31,7 +31,12 @@ expect_present() {
 
 expect_absent "no :latest images" 'image: .*:latest'
 expect_absent "no published DB/cache ports" '(3306|6379)'
-expect_absent "no hardcoded password in config" 'password:[[:space:]]*[A-Za-z0-9]'
+if grep -Eiq 'password:[[:space:]]*[A-Za-z0-9]' "$FILE"; then
+  echo "FAIL: no hardcoded password in source"
+  FAILED=1
+else
+  echo "ok: no hardcoded password in source"
+fi
 expect_present "named database volume" 'db_data'
 expect_present "internal data network" 'internal: true'
 
